@@ -37,6 +37,25 @@
       <button class="btn ghost" data-testid="reset" type="button" @click="resetFilters">重置条件</button>
     </form>
 
+    <div v-if="meta.key === 'contract'" class="audit-context">
+      <label class="filter-item">
+        <span>审计取证上下文（核验合同明细权限）</span>
+        <select v-model.number="auditContextId" data-testid="contract-audit-context">
+          <option v-for="audit in auditOptions" :key="audit.id" :value="Number(audit.id)">
+            #{{ audit.id }} {{ audit['审计范围'] }}
+          </option>
+        </select>
+      </label>
+      <span v-if="detailMessage" class="detail-message" :class="{ error: detailIsError }" data-testid="contract-detail-message">
+        {{ detailMessage }}
+      </span>
+    </div>
+
+    <div v-if="detailText" class="audit-context detail-preview" data-testid="contract-detail-preview">
+      <pre>{{ detailText }}</pre>
+      <button class="btn ghost" type="button" @click="detailText = ''">关闭</button>
+    </div>
+
     <table class="data-table">
       <thead>
         <tr>
@@ -59,6 +78,15 @@
               @click="runAction(action, row)"
             >
               {{ action }}
+            </button>
+            <button
+              v-if="meta.key === 'contract'"
+              class="link"
+              type="button"
+              :data-testid="`evidence-detail-${row.id}`"
+              @click="openEvidenceDetail(row)"
+            >
+              按审计范围查明细
             </button>
           </td>
         </tr>
@@ -110,6 +138,8 @@
       </div>
     </section>
 
+    <AuditEvidencePanel v-if="meta.key === 'internal_audit'" :rows="rows" />
+
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
       <span v-if="errorMessage" class="error-text">{{ errorMessage }}</span>
@@ -128,6 +158,8 @@ import {
   runAction as applyAction,
   loadOverview,
 } from '@/api/backend-service'
+import { openContractDetail } from '@/api/audit-evidence'
+import AuditEvidencePanel from '@/views/AuditEvidencePanel.vue'
 import type { EntryRow } from '@/data/types'
 
 // 跨模块联动关系映射
@@ -171,6 +203,47 @@ const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const auditOptions = ref<EntryRow[]>([])
+const auditContextId = ref<number>(0)
+const detailMessage = ref('')
+const detailIsError = ref(false)
+const detailText = ref('')
+
+async function loadAuditOptions() {
+  if (meta.key !== 'contract') return
+  try {
+    const payload = await listEntries('internal_audit', {})
+    auditOptions.value = payload.items
+    if (!auditContextId.value && payload.items.length) {
+      auditContextId.value = Number(payload.items[0].id)
+    }
+  } catch {
+    auditOptions.value = []
+  }
+}
+
+async function openEvidenceDetail(row: EntryRow) {
+  detailMessage.value = ''
+  detailIsError.value = false
+  detailText.value = ''
+  if (!auditContextId.value) {
+    detailMessage.value = '请先选择审计取证上下文'
+    detailIsError.value = true
+    return
+  }
+  try {
+    const result = await openContractDetail({
+      contract_id: Number(row.id),
+      audit_id: auditContextId.value,
+    })
+    if (!result.ok || !result.entry) throw new Error(result.message)
+    detailMessage.value = result.message
+    detailText.value = JSON.stringify(result.entry, null, 2)
+  } catch (error) {
+    detailMessage.value = error instanceof Error ? error.message : '取证权限核验失败'
+    detailIsError.value = true
+  }
+}
 const stats = computed(() => [
   { label: meta.metrics[0], value: total.value },
   { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
@@ -274,5 +347,16 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+onMounted(async () => {
+  await loadAuditOptions()
+  await reload()
+})
 </script>
+
+<style scoped>
+.audit-context { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 12px; padding: 10px 12px; background: #f0f6ff; border: 1px solid var(--brand); border-radius: 8px; font-size: 12px; }
+.audit-context select { padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; min-width: 220px; }
+.detail-message { color: #1d4ed8; }
+.detail-message.error { color: #b42318; }
+.detail-preview pre { margin: 0; max-height: 240px; overflow: auto; font-size: 12px; background: #fff; padding: 8px; border-radius: 6px; }
+</style>

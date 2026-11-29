@@ -78,3 +78,27 @@ npm run dev
   `frontend/src/domain/<模块>.ts`，用于承载各模块的业务规则。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 内审取证授权
+
+内审稽核登记时填写「审计范围」和「抽查范围」（合同明细 / 脱敏取证）。
+合同签订侧通过 `/api/audit` 按案核验取证权限，权限与授权留档集中在
+`backend/app/services/audit_evidence.py`：
+
+| 接口 | 用途 |
+| --- | --- |
+| `POST /api/audit/authorizations` | 按审计单+合同签发取证授权（范围/版本） |
+| `POST /api/audit/authorizations/{id}/revoke` | 撤回授权，返回同案待签凭据冲突与独立授权依据 |
+| `POST /api/audit/verify-permission` | 合同签订侧按范围核验取证权限 |
+| `POST /api/audit/contracts/{id}/detail` | 凭合同明细授权读取正文，越权 403 且只记访问日志 |
+| `POST /api/audit/samples` | 稽核员领取抽查（须有有效授权，默认审计单抽查范围） |
+| `POST /api/audit/samples/{id}/checkout` | 经办签出，脱敏范围同时封存待签脱敏稿 |
+| `POST /api/audit/credentials/{id}/checkin` | 签入凭据，固化签认记录并回写内审待办 |
+| `POST /api/audit/credentials/{id}/terminate` | 冲突时按取证范围终止待签凭据 |
+| `GET /api/audit/samples/{id}/eligibility` | A 这类抽查是否可签、是否需补领授权才能计入本轮 |
+| `GET /api/audit/case-link` / `POST /api/audit/todos/{id}/verify` | 核对抽查与凭据案件并完成待办 |
+
+每份本轮凭据都带 `授权范围` 与 `实际签出版本`；已签入凭据的 `原签认记录`
+不会因后续撤回授权而改动，可用 `GET /api/audit/credentials/{id}/verify` 核对。
+前端在「内审稽核」页提供取证授权面板，在「合同签订」页提供按审计范围查明细的入口。
+
